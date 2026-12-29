@@ -31,6 +31,8 @@ pub type Key = [u8; 32];
 /// (docs/UPDATES.md, "Changing the key").
 pub const RELEASE_KEYS: &[&str] = &[
     // release-keys-begin
+    // UPDATE_SIGNING_KEY, 2026-12-29
+    "10fcf5cdc71e2aba1026b99d2bca50b6c6ddb3cf326d7d56232b381ec412ea36",
     // release-keys-end
 ];
 
@@ -84,8 +86,8 @@ mod tests {
 
     #[test]
     fn the_release_keys_are_valid_and_distinct() {
-        // Local builds without keys cannot check production feeds.
         let keys = release_keys();
+        assert!(!keys.is_empty(), "Combat needs a trusted release key to enable updates");
         assert_eq!(keys.len(), RELEASE_KEYS.len(), "a release key does not parse");
         for (i, key) in keys.iter().enumerate() {
             assert!(!keys[..i].contains(key), "release key listed twice");

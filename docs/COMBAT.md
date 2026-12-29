@@ -38,6 +38,27 @@ Combat feedback and camera options are Rust implementations inspired by Soapstor
 
 Use `scripts/build-combat.ps1` for a local build and launch `target/debug/aurora-combat.exe` (or `target/release/aurora-combat.exe` for a release build). Package that executable with `scripts/package-combat.ps1`. The installer reuses the registered Combat folder. Close running copies before updating. On Windows, settings live under `%APPDATA%\aurora-combat\AuroraCombat\config` and local data, logs and cache under `%LOCALAPPDATA%\aurora-combat\AuroraCombat`. On first launch, if the shared Aurora profile contains Combat settings, the viewer imports Combat, camera and appearance preferences. It leaves the old profile in place. Sign in again to save an account in Combat.
 
+### Signed Windows updates
+
+Install 1.0.1 manually using the Setup ZIP when upgrading from 1.0.0.
+From 1.0.1, the viewer checks this project's GitHub Releases and verifies
+signed update checksums and policy before offering an update. The update
+signature is separate from Windows Authenticode. The setup executable has
+no publisher certificate.
+
+To prepare a stable release, run **Prepare Aurora Combat release** on
+`main` with a new tag such as `v1.0.1`. The build uses a temporary tag
+on the runner. A separate job signs the metadata using the main-only
+`release` environment and creates a draft targeting the tested commit.
+Review the draft and test the Setup ZIP before publishing. Keep the
+`Aurora-Combat-v1.0.1-windows-x64.zip` update archive, its checksum and
+signature, the policy and its signature together with the installer and
+source files. A draft is invisible to the viewer.
+
+Keep the signing secret in GitHub. To rotate it, follow the overlapping
+key procedure in [UPDATES.md](UPDATES.md) and retain both signatures for
+older clients. Never replace the only trusted secret in place.
+
 ## Privacy
 
 Aurora Combat uses a separate profile, cache and credential store. It does not import account lists, passwords, proxy credentials, chat logs or cached assets. Login and in-world activity use your selected grid. News and release checks contact GitHub, which receives network information such as your IP address. Bug reports and crash reports go to the Combat project on GitHub when you submit them. Review the text before posting to a public issue.

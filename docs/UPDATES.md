@@ -166,19 +166,14 @@ hand on GitHub (GitHub has no separate right for it), and replace a package
 and its `.sha256` file. So the viewer trusts neither on their own
 (`crates/aurora-updater/src/signature.rs`):
 
-- the publish jobs of the Release workflow (also run by the Nightly) sign
+- the draft job of the Combat release workflow signs
   each package's `.sha256` file (it names the package, so its version) and
   the update policy with Ed25519, through `scripts/sign-release.ps1`:
   `<file>.sig` holds the 64 raw bytes of the signature over the whole file,
-  one per signing key (two while the key changes, below). The macOS disk
-  image's `.sha256` is signed too;
+  one per signing key (two while the key changes, below);
 - the key is the `UPDATE_SIGNING_KEY` secret (and, while it changes,
   `UPDATE_SIGNING_KEY_NEXT`) of the repository's `release` environment,
-  which only the branch `main` and the stable tags
-  (`vX.Y.Z`, reserved to the admins by the tag ruleset) may use. A beta
-  tag (`v*-beta.*`) is left out: anyone with write access can push one,
-  from any commit, and the Nightly's betas are built from `main`. No agent
-  ever handles the private key;
+  which only the branch `main` may use. The Windows build job has no signing secrets;
 - the viewer is built with the public keys (`RELEASE_KEYS`). A check looks
   at the releases above the installed version, newest first, and offers
   the first whose `.sha256` signature checks out, whose `.sha256` names
@@ -193,15 +188,11 @@ and its `.sha256` file. So the viewer trusts neither on their own
   check, which is tried again later;
 - `sign-release.ps1` checks each signing key against `RELEASE_KEYS` before
   anything is published: a secret that is not listed fails the run rather
-  than publishing a release no viewer accepts. A pull request that
-  changes the release files tries the script on a key of its own (the
-  Linux job's dry run).
+  than publishing a release no viewer accepts.
 
-The releases published before the signatures carry none; a viewer of an
-earlier version still installs any package whose `.sha256` matches, until
-it has updated once. From the first signed version on, an unsigned release
-is never offered: only the releases above the installed version are looked
-at, and all of them are signed.
+Combat 1.0.0 has no trusted key. Install 1.0.1 manually once. Later
+releases must include the signed update archive checksum. See the
+[Windows release instructions](COMBAT.md#signed-windows-updates).
 
 ### Setting up the key
 
@@ -213,8 +204,7 @@ Windows):
 ./scripts/setup-release-signing.ps1
 ```
 
-It creates the `release` environment with its rules (branch `main`, the
-stable tags up to `v99.99.999`), makes the key on the PC, stores it in the
+It creates the `release` environment with access limited to `main`, makes the key on the PC, stores it in the
 first empty secret (`UPDATE_SIGNING_KEY`, then `UPDATE_SIGNING_KEY_NEXT`)
 and deletes the file (`-Backup <file>` copies it first, to keep offline),
 and writes its public half into `RELEASE_KEYS`, with the secret's name and
@@ -222,8 +212,7 @@ the date. The private key is never printed; no one can read the secret
 back. `-EnvironmentOnly` puts the environment's rules back without touching
 the keys. The environment and its secret must exist before the pull request
 that names it is merged: a job naming an environment that does not exist
-makes GitHub create it without rules, and the Nightly would fail without
-the key.
+makes GitHub create it without rules.
 
 ### Changing the key
 

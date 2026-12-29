@@ -1,0 +1,102 @@
+name: Prepare Aurora Combat release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: New stable tag (for example v1.0.1)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+concurrency: combat-release
+env:
+  AURORA_VERSION_TAG: ${{ inputs.tag }}
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    env:
+      AWS_LC_SYS_CMAKE: '1'
+      AWS_LC_SYS_PREBUILT_NASM: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare a local tag for the version check
+        shell: pwsh
+        run: |
+          if ($env:AURORA_VERSION_TAG -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') { throw 'Expected vMAJOR.MINOR.PATCH' }
+          git tag $env:AURORA_VERSION_TAG
+      - name: Build and test
+        shell: pwsh
+        run: |
+          cargo test --locked -p aurora-updater
+          if ($LASTEXITCODE) { throw 'Updater tests failed' }
+          ./scripts/build-combat.ps1 -Release
+      - name: Assemble installer, update, policy and source
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}/NSIS/Bin/makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE) { throw 'NSIS installation failed' }
+          }
+          ./scripts/package-combat.ps1 -Exe target/release/aurora-combat.exe -Out dist
+          $tag = $env:AURORA_VERSION_TAG
+          $version = $tag.Substring(1)
+          ./scripts/write-update-policy.ps1 -Tag $tag -Out "$PWD/dist/aurora-update-policy.json"
+          $source = "Aurora-Combat-$version-source.zip"
+          git archive --format=zip --prefix="Aurora-Combat-$version/" -o "dist/$source" HEAD
+          if ($LASTEXITCODE) { throw 'Source archive failed' }
+          $hash = (Get-FileHash "dist/$source").Hash.ToLowerInvariant()
+          "$hash  $source" | Set-Content "dist/$source.sha256" -Encoding ascii
+          $env:COMBAT_UPDATE_DIR = (Resolve-Path dist).Path
+          cargo test --locked -p aurora-updater --test updates combat_release_archive -- --ignored
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: combat-packages
+          compression-level: 0
+          path: |
+            dist/*.zip
+            dist/*.sha256
+            dist/aurora-update-policy.json
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: combat-packages
+          path: dist
+      - name: Sign and verify release metadata
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY_NEXT: ${{ secrets.UPDATE_SIGNING_KEY_NEXT }}
+        run: |
+          $tag = $env:AURORA_VERSION_TAG
+          $version = $tag.Substring(1)
+          $files = @('dist/aurora-update-policy.json')
+          foreach ($name in "Aurora-Combat-$tag-windows-x64.zip", "Aurora-Combat-Setup-$version-windows-x64.zip", "Aurora-Combat-$version-source.zip") {
+            $hash = (Get-FileHash "dist/$name").Hash.ToLowerInvariant()
+            $sidecar = "dist/$name.sha256"
+            if ((Get-Content $sidecar -Raw).Trim() -cne "$hash  $name") { throw "Invalid checksum for $name" }
+            $files += $sidecar
+          }
+          ./scripts/sign-release.ps1 -Files $files
+      - name: Create draft for human review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$AURORA_VERSION_TAG" dist/* --draft --target "$GITHUB_SHA" \
+            --title "Aurora Combat $AURORA_VERSION_TAG" \
+            --notes "For a new installation or an upgrade from 1.0.0, download the Setup ZIP, extract it and run Aurora-Combat-Setup.exe. Versions from 1.0.1 onward can check for signed updates in the viewer."

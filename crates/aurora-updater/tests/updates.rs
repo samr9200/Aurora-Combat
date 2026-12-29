@@ -22,6 +22,27 @@ use std::{
     time::Duration,
 };
 
+/// Run after package-combat.ps1 on the Windows release runner.
+#[test]
+#[ignore = "requires a packaged Windows release"]
+fn combat_release_archive() {
+    let dist = PathBuf::from(std::env::var_os("COMBAT_UPDATE_DIR").expect("package directory"));
+    let tag = std::env::var("AURORA_VERSION_TAG").expect("release tag");
+    let name = format!("Aurora-Combat-{tag}-windows-x64.zip");
+    let archive = dist.join(&name);
+    let hash = digest(&fs::read(&archive).expect("release ZIP"));
+    let checksum = fs::read_to_string(dist.join(format!("{name}.sha256"))).expect("checksum");
+    assert_eq!(checksum.trim(), format!("{hash}  {name}"));
+    let temp = Temp::new();
+    let unpacked = package::extract(&archive, &temp.0.join("prepared"), &tag, &Cancel::default()).expect("extract update");
+    let digest = |file: PathBuf| Sha256::digest(fs::read(file).expect("packaged viewer"));
+    assert_eq!(
+        digest(unpacked.join("aurora-combat.exe")),
+        digest(dist.join("payload/aurora-combat.exe"))
+    );
+    assert!(!unpacked.join("Aurora-Combat-Setup.exe").exists());
+}
+
 struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {

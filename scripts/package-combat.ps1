@@ -45,6 +45,22 @@ $bundle = (New-Item -ItemType Directory -Path (Join-Path $outPath 'bundle')).Ful
 $name = "Aurora-Combat-Setup-$version-windows-x64"
 
 & "$PSScriptRoot/package.ps1" -Exe $exePath -Out $payload -Source $source
+# The updater replaces only the managed viewer files. Keep the installer,
+# uninstaller and redistributable DLLs out of the transactional archive.
+if ($version -match '^\d+\.\d+\.\d+$') {
+    $root = "Aurora-Combat-v$version-windows-x64"
+    $update = Join-Path $outPath "$root.zip"
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::Open($update, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in Get-ChildItem -LiteralPath $payload -Recurse -File) {
+            $entry = "$root/" + $file.FullName.Substring($payload.Length + 1).Replace('\', '/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $entry)
+        }
+    } finally { $archive.Dispose() }
+    $digest = (Get-FileHash -LiteralPath $update -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$digest  $root.zip" | Set-Content -LiteralPath "$update.sha256" -Encoding ascii
+}
 Get-ChildItem -LiteralPath $CrtDirectory -File -Filter '*.dll' | Copy-Item -Destination $payload
 Copy-Item -LiteralPath (Join-Path $source 'THIRD-PARTY-LICENSES.md') -Destination $payload
 Copy-Item -LiteralPath (Join-Path $source 'docs/COMBAT.md') -Destination $payload
@@ -64,7 +80,9 @@ The first launch imports Combat preferences from the old shared profile.
 You can choose the application folder during setup. The Microsoft Visual C++
 x64 runtime libraries are included beside the viewer executable.
 
-This installer is unsigned. Check for new versions on GitHub Releases.
+This installer has no Windows publisher certificate. Use setup for the first
+installation or to upgrade from 1.0.0. From 1.0.1 the viewer checks GitHub
+Releases for updates signed with the Combat release key.
 https://github.com/samr9200/Aurora-Combat/releases
 
 Enable the Aurora bridge and your preferred features in Preferences under

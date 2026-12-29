@@ -3,11 +3,7 @@
     Sets up the signing of the updates, by an admin of the repository
     (docs/UPDATES.md, "Signed updates").
 .DESCRIPTION
-    1. Creates or updates the `release` environment of the repository: only
-       the branch main and the stable version tags (v1.2.3, no pre-release
-       part: the ones the tag ruleset reserves to the admins) may use it. A
-       beta tag (v*-beta.*) is left out: anyone with write access can push
-       one, from any commit.
+    1. Creates or updates the `release` environment of the repository: only the main branch may sign Combat builds.
     2. Makes a new Ed25519 key on this PC and stores it in the first empty
        secret of the environment, UPDATE_SIGNING_KEY or (while the key
        changes) UPDATE_SIGNING_KEY_NEXT, then deletes the file (or copies it
@@ -44,15 +40,6 @@ function Invoke-Gh {
 $body = '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
 Invoke-Gh @('api', '-X', 'PUT', "repos/$Repo/environments/$environment", '--input', '-') $body | Out-Null
 $wanted = @(@{ name = 'main'; type = 'branch' })
-# vMAJOR.MINOR.PATCH with no pre-release part: GitHub's patterns have no
-# "anything but a dash", so each length of number is listed (up to 99.99.999).
-foreach ($major in @('[0-9]', '[0-9][0-9]')) {
-    foreach ($minor in @('[0-9]', '[0-9][0-9]')) {
-        foreach ($patch in @('[0-9]', '[0-9][0-9]', '[0-9][0-9][0-9]')) {
-            $wanted += @{ name = "v$major.$minor.$patch"; type = 'tag' }
-        }
-    }
-}
 # tab-separated: no double quote in the jq filter (Windows PowerShell 5.1
 # passes them to a program badly)
 $existing = @(Invoke-Gh @('api', "repos/$Repo/environments/$environment/deployment-branch-policies", '--paginate', '--jq', '.branch_policies[] | [(.id | tostring), .type, .name] | @tsv') | Where-Object { $_ })
@@ -69,7 +56,7 @@ foreach ($rule in $wanted) {
         Invoke-Gh @('api', '-X', 'POST', "repos/$Repo/environments/$environment/deployment-branch-policies", '-f', "name=$($rule.name)", '-f', "type=$($rule.type)") | Out-Null
     }
 }
-Write-Output "Environment '$environment': branch main and the stable tags only."
+Write-Output "Environment '$environment': branch main only."
 if ($EnvironmentOnly) { return }
 
 # 2. The key, in the first empty secret.
